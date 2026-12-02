@@ -13,7 +13,9 @@ STATUS = {
     "data_leeftijd_s": 46, "verouderd": False, "sturing_aan": True,
     "vermogen_w": {"zon": 2310, "net": -9, "accu": 1748, "huis": 270, "auto": 0, "boiler": None},
     "accu": {"stand_pct": 98.0},
-    "auto": {"aanwezig": True, "status": "vol", "stand_pct": 89.6, "geschat": False},
+    "auto": {"aanwezig": True, "status": "vol", "stand_pct": 89.6, "geschat": False, "gekozen": "t",
+             "autos": [{"id": "p", "naam": "Peugeot", "stand_pct": 53.0, "gemeten_om": None},
+                       {"id": "t", "naam": "Tesla", "stand_pct": 89.6, "gemeten_om": None}]},
     "boiler": {"aanwezig": False, "temp_c": None},
     "prijs_eur_kwh": {"nu": 0.2194, "terug_nu": 0.1886, "over_een_uur": 0.2728, "laagst_vandaag": 0.144,
                       "laagst_vandaag_om": "2026-10-11T13:30+02:00", "hoogst_vandaag": 0.4213,
@@ -48,6 +50,7 @@ async def test_instellen_gelukt(hass, aioclient_mock):
     assert s.get("sensor.fam_test_ai_now").state == "Accu laadt met zonnestroom"
     assert s.get("sensor.fam_test_ai_action").state == "zon"
     assert s.get("sensor.fam_test_charger").state == "vol"
+    assert s.get("sensor.fam_test_car_at_charger").state == "Tesla"
     assert s.get("sensor.fam_test_grid_import_today").attributes["state_class"] == "total_increasing"
     assert s.get("sensor.fam_test_ai_next_at").state.startswith("2026-10-11T14:15")
     assert s.get("binary_sensor.fam_test_smart_control").state == "on"

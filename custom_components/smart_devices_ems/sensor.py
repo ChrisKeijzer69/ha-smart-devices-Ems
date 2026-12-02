@@ -52,6 +52,11 @@ def _tijd(*sleutels: str) -> Callable[[dict], Any]:
     return omzetten
 
 
+def _auto_aan_paal(d: dict) -> str | None:
+    a = d.get("auto") or {}
+    return next((x.get("naam") for x in a.get("autos") or [] if x.get("id") == a.get("gekozen")), None)
+
+
 @dataclass(frozen=True, kw_only=True)
 class EmsSensorDescription(SensorEntityDescription):
     waarde: Callable[[dict], Any]
@@ -116,6 +121,9 @@ SENSOREN: tuple[EmsSensorDescription, ...] = (
     EmsSensorDescription(
         key="auto_status", waarde=_pad("auto", "status"), device_class=SensorDeviceClass.ENUM,
         options=AUTO_STATUS, alleen_als=AUTO),
+    # Welke gekoppelde auto aan de paal hangt (2 dec 2026); alleen bij gekoppelde auto's.
+    # Kiezen kan in de portal of op een scherm; HA bedient niets.
+    EmsSensorDescription(key="auto_aan_paal", waarde=_auto_aan_paal, alleen_als=("auto", "autos")),
     EmsSensorDescription(
         key="boiler_temperatuur", waarde=_pad("boiler", "temp_c"),
         native_unit_of_measurement=UnitOfTemperature.CELSIUS, device_class=SensorDeviceClass.TEMPERATURE,

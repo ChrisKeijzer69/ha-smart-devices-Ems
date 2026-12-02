@@ -148,6 +148,9 @@
       },
       "water_gemiddeld_dag": {
         "name": "Water gemiddelde dag"
+      },
+      "auto_aan_paal": {
+        "name": "Auto aan de paal"
       }
     },
     "binary_sensor": {

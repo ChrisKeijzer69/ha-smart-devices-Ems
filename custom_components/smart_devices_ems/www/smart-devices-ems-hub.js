@@ -301,8 +301,12 @@ class SmartDevicesEmsHub extends HTMLElement {
   setConfig(config) {
     this._config = { weergave: "ringen", ...config };
     this._sleutel = null;
-    this._huis = null;
+    this._huis?.setConfig(this._huisConfig());      // niet opnieuw maken: dat bouwt het 3D-huis steeds op
     if (this._hass) this.hass = this._hass;
+  }
+
+  _huisConfig() {
+    return { mix: false, beweging: this._config.beweging, apparaat: this._config.apparaat, zon: this._config.zon };
   }
 
   getCardSize() { return 10; }
@@ -363,7 +367,7 @@ class SmartDevicesEmsHub extends HTMLElement {
       // De tekening zelf komt uit de huiskaart, zonder balken (die staan in het paneel).
       if (!this._huis) {
         this._huis = document.createElement("smart-devices-ems-huis");
-        this._huis.setConfig({ mix: false, beweging: this._config.beweging, apparaat: this._config.apparaat, zon: this._config.zon });
+        this._huis.setConfig(this._huisConfig());
       }
       this.shadowRoot.querySelector(".huis-plek").appendChild(this._huis);
       this._huis.hass = this._hass;

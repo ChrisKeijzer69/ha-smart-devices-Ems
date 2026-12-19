@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import EmsConfigEntry
@@ -14,11 +14,19 @@ from .entity import EmsEntity
 async def async_setup_entry(hass: HomeAssistant, entry: EmsConfigEntry,
                             async_add_entities: AddEntitiesCallback) -> None:
     c = entry.runtime_data
-    entiteiten = [Verouderd(c), SturingAan(c)]
-    # Boiler (16 okt 2026): alleen als er een boiler is, zoals de boilersensoren.
-    if ((c.data or {}).get("boiler") or {}).get("aanwezig"):
-        entiteiten += [BoilerInHuis(c), BoilerUitMaarAan(c)]
-    async_add_entities(entiteiten)
+    async_add_entities([Verouderd(c), SturingAan(c)])
+    boiler_erbij = False
+
+    @callback
+    def _boiler() -> None:
+        """Alleen als er een boiler is, ook als hij pas na de start komt (zoals in sensor.py)."""
+        nonlocal boiler_erbij
+        if not boiler_erbij and ((c.data or {}).get("boiler") or {}).get("aanwezig"):
+            boiler_erbij = True
+            async_add_entities([BoilerInHuis(c), BoilerUitMaarAan(c)])
+
+    _boiler()
+    entry.async_on_unload(c.async_add_listener(_boiler))
 
 
 class Verouderd(EmsEntity, BinarySensorEntity):

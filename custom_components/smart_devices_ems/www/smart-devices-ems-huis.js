@@ -21,11 +21,12 @@ const AUTO_PIL = {
 
 // Pas laden als er een kaart op het scherm staat (ruim 500 kB), met dezelfde ?v= als dit
 // bestand, zodat een update ze samen ververst.
-let huis3d;
+let huis3d, pogingen = 0;
 function laadHuis3d() {
   const url = new URL("./smart-devices-ems-huis3d.js", import.meta.url);
   url.search = new URL(import.meta.url).search;
-  huis3d ??= import(url.href).catch((e) => { huis3d = undefined; throw e; });
+  if (pogingen) url.searchParams.set("poging", pogingen);   // een browser kan een mislukte import onthouden
+  huis3d ??= import(url.href).catch((e) => { huis3d = undefined; pogingen++; throw e; });
   return huis3d;
 }
 
@@ -69,6 +70,9 @@ function leesStand(hass, ent, config) {
   const onbekend = ["vermogen_huis", "vermogen_net", "vermogen_accu"]
     .some((k) => !st(k) || ["unavailable", "unknown"].includes(st(k).state));
   return {
+    onbekend,
+    // Zonder meting een streepje in plaats van 0 W (alleen te zien als er ook geen laatste stand is).
+    mist: onbekend ? ["zon", "huis", "accu", "net", "auto", "boiler"].filter((k) => getal("vermogen_" + k) == null) : [],
     pv: getal("vermogen_zon") ?? 0,
     huis: getal("vermogen_huis") ?? 0,
     auto, boiler,
@@ -98,6 +102,7 @@ class SmartDevicesEmsHuis extends HTMLElement {
   static getConfigElement() { return document.createElement("smart-devices-ems-huis-editor"); }
 
   setConfig(config) {
+    if (config.apparaat !== this._config?.apparaat) this._laatste = null;
     this._config = { ...config };
     this._sleutel = null;
     if (this._hass) this.hass = this._hass;
@@ -109,12 +114,13 @@ class SmartDevicesEmsHuis extends HTMLElement {
   set hass(hass) {
     this._hass = hass;
     const ent = vindEntiteiten(hass, this._config?.apparaat);
-    const stand = leesStand(hass, ent, this._config || {});
+    let stand = leesStand(hass, ent, this._config || {});
+    // Portal onbereikbaar: alle sensoren vallen weg. Dan de laatste stand, geen nullen.
+    if (!stand.onbekend) this._laatste = stand;
+    else if (this._laatste) stand = { ...this._laatste, stil: true };
     const nu = Date.now();
-    // Portal even onbereikbaar: het gekozen huis vasthouden. Een oude portal kent de keuze niet: modern.
-    this._stijl = stand.stijl ?? this._stijl ?? "modern";
     const d = {
-      stand, leeg: !ent.vermogen_huis, stijl: this._stijl, stil: stand.stil,
+      stand, leeg: !ent.vermogen_huis, stijl: stand.stijl ?? "modern", stil: stand.stil,
       // beweging: false (bv. de Google Hub, trage processor): een stilstaand beeld per meting.
       rust: this._config?.beweging === false,
       donker: !!this._m?.isDonker(nu, stand.lat, stand.lon),
@@ -135,7 +141,7 @@ class SmartDevicesEmsHuis extends HTMLElement {
     else if (this._d) this._start();
   }
   disconnectedCallback() {
-    this._opruimen = setTimeout(() => { this._vrij(); this._mislukt = false; this._pogingen = 0; }, 1000);
+    this._opruimen = setTimeout(() => { this._vrij(); this._mislukt = false; this._verlies = 0; }, 1000);
   }
 
   _vrij() {
@@ -147,10 +153,15 @@ class SmartDevicesEmsHuis extends HTMLElement {
   }
 
   async _start() {
-    if (this._huis || this._bezig || this._mislukt || this._d.leeg || !this.isConnected) return;
+    if (this._huis || this._bezig || this._mislukt || Date.now() < this._nietVoor || this._d.leeg || !this.isConnected) return;
     this._bezig = true;
     try {
-      this._m = await laadHuis3d();
+      try {
+        this._m = await laadHuis3d();
+      } catch (e) {                                 // netwerk: bij een meting na een minuut opnieuw
+        this._nietVoor = Date.now() + 60000;
+        throw e;
+      }
       this._sleutel = null;
       this.hass = this._hass;                       // nu pas zijn de zin en dag of nacht bekend
       if (!this.isConnected || this._d.leeg) return;
@@ -159,22 +170,27 @@ class SmartDevicesEmsHuis extends HTMLElement {
       this.shadowRoot.querySelector(".beeld").prepend(doek);
       this._huis = this._m.maakHuis(doek);
       // Een telefoon neemt het 3D-beeld soms terug (geheugen, lang op de achtergrond):
-      // eenmalig opnieuw opbouwen, daarna alleen de regels.
+      // opnieuw opbouwen; gebeurt het binnen tien minuten weer, dan alleen de regels.
       doek.addEventListener("webglcontextlost", () => {
         if (this._doek !== doek) return;            // dit was _vrij() zelf
         this._vrij();
-        this._pogingen = (this._pogingen ?? 0) + 1;
-        this._mislukt = this._pogingen > 1;
+        this._mislukt = Date.now() - (this._verlies || 0) < 600000;
+        this._verlies = Date.now();
         this._teken();
       }, { once: true });
     } catch (e) {
       console.warn("3D-huis niet beschikbaar:", e?.message);
       this._vrij();
-      this._mislukt = true;
+      this._mislukt = !!this._m;
     } finally {
       this._bezig = false;
     }
     this._teken();
+  }
+
+  _breedte() {
+    const b = this.clientWidth;                     // 0 = net losgehaald: indeling laten staan
+    if (b) this.shadowRoot.querySelector(".huis")?.classList.toggle("breed", b >= 560);
   }
 
   _teken() {
@@ -195,7 +211,13 @@ class SmartDevicesEmsHuis extends HTMLElement {
     const huis = root.querySelector(".huis");
     huis.classList.toggle("huis-stil", s.stil);
     huis.setAttribute("aria-label", "Stroom in huis: " + ariaTekst(s));
-    vak.hidden = !!this._mislukt;
+    vak.hidden = !!this._mislukt || (!this._m && !!this._nietVoor);
+    if (!this._maat) {
+      // Geen container-eenheden voor de indeling: de browser van een Nest Hub kan te oud zijn.
+      this._maat = new ResizeObserver(() => this._breedte());
+      this._maat.observe(this);
+    }
+    this._breedte();
     vak.classList.toggle("nacht", d.donker);
     root.querySelector(".over").innerHTML = this._huis ? overHtml(d, this._m) : "";
     root.querySelector(".onder").innerHTML = onderHtml(d, this._m, this._config?.mix !== false);
@@ -223,7 +245,7 @@ function overHtml({ stand: s, donker }, { BRON, PLEK }) {
 }
 
 function zin({ stand: s, beeld }) {
-  if (s.stil) return "Geen verbinding, laatste stand";
+  if (s.stil) return s.mist.length ? "Geen verbinding" : "Geen verbinding, laatste stand";
   const b = beeld.bronnen;
   if (!b.length) return "Nu bijna geen stroom";
   if (b.length === 1) return "Nu alles van " + { zon: "de zon", accu: "de accu", net: "het net" }[b[0].bron];
@@ -245,13 +267,13 @@ function onderHtml(d, m, metMix) {
     s.heeftAuto && { naam: "Auto", status: s.autoPil, w: s.auto, geschat: s.autoGeschat && s.auto > 0 },
     { naam: "Net", status: netStatus(s.grid), w: s.grid, bron: "net" },
     s.heeftBoiler && { naam: "Boiler", status: s.boilerPil, w: s.boiler, waarschuwing: s.boilerUitMaarAan },
-  ].filter(Boolean);
+  ].filter(Boolean).map((r) => (s.mist.includes(r.naam.toLowerCase()) ? { ...r, status: "", w: 0, tekst: "\u2014" } : r));
   return (m && metMix ? `<div class="balk" aria-hidden="true">${d.beeld.bronnen.map((b) => `<i style="flex-grow:${b.w};background:${kl[b.bron]}"></i>`).join("")}</div>
     <p>${zin(d)}</p>` : "")
     + `<dl>${rijen.map((r) => `<div class="${r.bron ? "bron" : ""}">
       <dt>${r.bron ? `<span class="stip" style="background:${kl[r.bron] ?? "transparent"}"></span>` : ""}${r.naam}</dt>
       <dd class="status"${r.waarschuwing ? ` style="color:${WAARSCHUW};font-weight:600"` : ""}>${esc(r.status)}</dd>
-      <dd class="cijfer ${Math.abs(r.w) > 50 ? "veel" : ""}">${r.geschat ? "\u2248 " : ""}${fmtW(r.w)}</dd></div>`).join("")}</dl>`;
+      <dd class="cijfer ${Math.abs(r.w) > 50 ? "veel" : ""}">${r.geschat ? "\u2248 " : ""}${r.tekst ?? fmtW(r.w)}</dd></div>`).join("")}</dl>`;
 }
 
 function ariaTekst(s) {
@@ -266,7 +288,8 @@ const CSS = `
 [hidden] { display: none !important; }
 ha-card { overflow: hidden; color: var(--primary-text-color, #101614); }
 .card-header { margin: 0; padding: 16px; font-size: var(--ha-card-header-font-size, 24px); font-weight: normal; color: var(--ha-card-header-color, var(--primary-text-color)); }
-.huis { container-type: inline-size; font-size: 16px; line-height: 1.5; }
+:host { display: block; }
+.huis { font-size: 16px; line-height: 1.5; }
 /* Vaste verhouding: hoort bij de camera en de plekken in de bundel. */
 .beeld { position: relative; aspect-ratio: 1.52; overflow: hidden; background: linear-gradient(#BFDDF2, #EAF3F6 75%); }
 .beeld.nacht { background: linear-gradient(#0B1430, #2A3A63 80%); }
@@ -274,7 +297,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .hemel { position: absolute; left: 4%; top: 5%; width: 11%; }
 .label {
   position: absolute; transform: translate(-50%, -50%); color: #fff; font-weight: 700; line-height: 1;
-  font-size: clamp(13px, 3.4cqw, 20px); text-shadow: 0 0 3px #000, 0 1px 5px #000;
+  font-size: 14px; text-shadow: 0 0 3px #000, 0 1px 5px #000;
 }
 .cijfer { font-variant-numeric: tabular-nums; }
 .balk { display: flex; height: 6px; background: var(--secondary-background-color, #F6F7F3); }
@@ -291,11 +314,10 @@ dd { margin: 0; color: var(--secondary-text-color, #5D6661); }
 dd.veel { font-weight: 600; color: inherit; }
 .status { overflow: hidden; text-overflow: ellipsis; }
 .stip { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; vertical-align: 2px; }
-@container (min-width: 560px) {
-  dl { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
-  dl > div, dl > .bron { order: 0; padding: 11px 0; }
-  dl > div:nth-child(-n+2):nth-child(n) { border-top: 0; }
-}
+.breed .label { font-size: 20px; }
+.breed dl { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+.breed dl > div { order: 0; padding: 11px 0; }
+.breed dl > div:nth-child(-n+2) { border-top: 0; }
 .huis-stil { filter: grayscale(1); opacity: .6; }
 `;
 

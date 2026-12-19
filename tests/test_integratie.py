@@ -5,6 +5,7 @@ import copy
 
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.smart_devices_ems.const import DOMAIN, STANDAARD_ADRES
@@ -132,4 +133,14 @@ async def test_huisstijl_en_ruimtetemperatuur_verschijnen_bij_de_eerste_meting(h
     ruimte = hass.states.get("sensor.fam_test_battery_room_temperature")
     assert ruimte.state == "0.0" and ruimte.attributes["device_class"] == "temperature"   # 0 graden is een meting
     assert hass.states.get("sensor.fam_test_boiler_temperature") is None
+
+    # Boiler pas later gekoppeld: zijn aan/uit-sensoren horen mee te komen, anders tekent
+    # de kaart een boiler die op "uit" staat.
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(URL, json={**copy.deepcopy(STATUS), "boiler": {"aanwezig": True, "temp_c": 55, "in_huis": False}})
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.fam_test_boiler_temperature").state == "55"
+    reg = {e.unique_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)}
+    assert {"Fam_Test_boiler_in_huis", "Fam_Test_boiler_uit_maar_aan"} <= reg
     assert await hass.config_entries.async_unload(entry.entry_id)

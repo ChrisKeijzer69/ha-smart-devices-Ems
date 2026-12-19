@@ -19,8 +19,10 @@ Trek je de sleutel in de portal in, dan vraagt Home Assistant vanzelf om een nie
 
 ## Kaart "Nu in huis"
 
-De integratie brengt de huistekening uit de portal mee als dashboardkaart: het huis met de stroom
-van zon, accu, net, auto en boiler. Je hoeft niets extra te installeren.
+De integratie brengt het 3D-huis uit de portal mee als dashboardkaart: elke kamer kleurt naar de
+bron van zijn stroom, met eronder de vermogens van zon, accu, net, huis, auto en boiler. Je hoeft
+niets extra te installeren. Of je een modern of een traditioneel huis ziet, kies je in de portal
+onder *Instellingen*. Kan je toestel geen 3D tonen, dan zie je alleen de vermogens.
 
 Dashboard bewerken → *Kaart toevoegen* → zoek **Smart Devices EMS: nu in huis**. Of in YAML:
 
@@ -83,7 +85,7 @@ Gebruik altijd `type: panel`: dan vult de kaart het hele scherm. Instellingen va
 - `thema`: `donker` (standaard), `licht`, of `ha` voor de kleuren van je Home Assistant-thema;
 - `net_max_w` en `zon_max_w`: bij hoeveel watt de ring van het net en van de zon vol is
   (standaard 6000 en 5000 W; zet de zon op het piekvermogen van je panelen);
-- `beweging: false` om de stroombolletjes in het huis stil te zetten (rustiger, en zuiniger
+- `beweging: false` om de stroom in het huis stil te zetten (rustiger, en zuiniger
   voor de processor van de Hub);
 - `apparaat:` alleen bij meer dan één gekoppelde installatie.
 
@@ -128,14 +130,14 @@ actions:
 | Groep | Sensoren |
 |---|---|
 | Vermogen (W) | zon, net (+ afname / − teruglevering), accu (+ laden / − ontladen), huis, auto, boiler |
-| Accu | stand (%) |
+| Accu | stand (%), temperatuur van de batterijruimte (alleen met een sensor) |
 | Auto | stand (%), laadpaalstatus (alleen met laadpaal) |
 | Boiler | watertemperatuur (alleen met boiler) |
 | Prijs (€/kWh) | nu, terugleveren nu, over een uur, laagste en hoogste van vandaag (met tijdstip) |
 | AI | wat hij nu doet (tekst en actie), wat hij straks doet en vanaf wanneer |
 | Vandaag (kWh) | zon, netafname, teruglevering, accu geladen, accu ontladen, huis, auto, boiler |
 | Gas en water | vandaag (m³ / liter) en gemiddelde dag over vier weken; alleen met een HomeWizard P1- of watermeter |
-| Overig | besparing vandaag (€), slimme sturing aan, gegevens verouderd, leeftijd gegevens |
+| Overig | besparing vandaag (€), slimme sturing aan, gekozen huis (modern of traditioneel), gegevens verouderd, leeftijd gegevens |
 
 **Energy-dashboard:** gebruik *Netafname vandaag*, *Teruglevering vandaag*, *Zon vandaag*,
 *Accu geladen vandaag* en *Accu ontladen vandaag*. Gebruik *Stroomprijs nu* als prijs. Voor gas en

@@ -9,7 +9,7 @@ import pytest
 from homeassistant.components.lovelace.resources import ResourceStorageCollection
 
 from custom_components.smart_devices_ems import _registreer_kaart
-from custom_components.smart_devices_ems.const import KAART_BESTANDEN, KAART_URLS, VERSIE
+from custom_components.smart_devices_ems.const import KAART_BESTANDEN, KAART_EXTRA, KAART_URLS, VERSIE
 
 ROOT = Path(__file__).resolve().parents[1]
 KAART_URL = KAART_URLS[0]
@@ -41,7 +41,8 @@ async def test_nieuwe_bron(hass, vorm):
     js.assert_not_called()
     assert [(b["type"], b["url"]) for b in res.async_items()] == [("module", u) for u in URLS]
     (cfgs,) = hass.http.async_register_static_paths.call_args.args
-    assert [c.url_path for c in cfgs] == list(KAART_URLS)
+    # Het 3D-huis heeft wel een adres, maar is geen dashboardbron: de kaart laadt het zelf.
+    assert [c.url_path for c in cfgs] == [*KAART_URLS, *(f"/smart_devices_ems/{b}" for b in KAART_EXTRA)]
     assert all(Path(c.path).is_file() for c in cfgs)
 
 
@@ -69,7 +70,7 @@ def test_versie_gelijk_aan_manifest():
     assert m["version"] == VERSIE
 
 
-@pytest.mark.parametrize("bestand", KAART_BESTANDEN)
+@pytest.mark.parametrize("bestand", KAART_BESTANDEN + KAART_EXTRA)
 def test_kaart_is_ascii(bestand):
     # HA levert het bestand zonder charset; met niet-ASCII-tekens kan een browser
     # het als Latin-1 lezen (gezien op een iPad, 11 okt 2026).

@@ -67,6 +67,12 @@
       "boiler_temperatuur": {
         "name": "Boiler temperatuur"
       },
+      "ruimte_temperatuur": {
+        "name": "Temperatuur batterijruimte"
+      },
+      "huis_stijl": {
+        "name": "Huis op de kaart"
+      },
       "prijs_nu": {
         "name": "Stroomprijs nu"
       },

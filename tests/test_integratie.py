@@ -1,6 +1,8 @@
 """Instelscherm, sensoren en een ingetrokken sleutel. De testomgeving draait in het Engels,
 dus de entity-id's hieronder zijn de Engelse namen."""
 
+import copy
+
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -102,4 +104,32 @@ async def test_ingetrokken_sleutel_vraagt_nieuwe(hass, aioclient_mock):
     assert r["type"] is FlowResultType.ABORT and r["reason"] == "reauth_successful"
     assert entry.data["sleutel"] == "ems_nieuw"
     await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def _start(hass, aioclient_mock, status):
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="Fam_Test", title="Fam Test",
+                            data={"sleutel": "a", "adres": STANDAARD_ADRES})
+    entry.add_to_hass(hass)
+    aioclient_mock.get(URL, json=status)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_huisstijl_en_ruimtetemperatuur_verschijnen_bij_de_eerste_meting(hass, aioclient_mock):
+    # Portal van voor 19 dec 2026, en een temperatuursensor die bij de start even zwijgt.
+    entry = await _start(hass, aioclient_mock, {**copy.deepcopy(STATUS), "ruimte": {"temp_c": None}})
+    assert hass.states.get("sensor.fam_test_house_design") is None
+    assert hass.states.get("sensor.fam_test_battery_room_temperature") is None
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(URL, json={**copy.deepcopy(STATUS), "ruimte": {"temp_c": 0.0}, "huis_stijl": "traditioneel"})
+    for _ in range(2):                      # de tweede keer niets dubbel
+        await entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+    assert hass.states.get("sensor.fam_test_house_design").state == "traditioneel"
+    ruimte = hass.states.get("sensor.fam_test_battery_room_temperature")
+    assert ruimte.state == "0.0" and ruimte.attributes["device_class"] == "temperature"   # 0 graden is een meting
+    assert hass.states.get("sensor.fam_test_boiler_temperature") is None
     assert await hass.config_entries.async_unload(entry.entry_id)

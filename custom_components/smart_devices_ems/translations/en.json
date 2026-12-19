@@ -67,6 +67,12 @@
       "boiler_temperatuur": {
         "name": "Boiler temperature"
       },
+      "ruimte_temperatuur": {
+        "name": "Battery room temperature"
+      },
+      "huis_stijl": {
+        "name": "House design"
+      },
       "prijs_nu": {
         "name": "Electricity price"
       },

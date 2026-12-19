@@ -22,7 +22,7 @@ from homeassistant.const import (
     UnitOfTime,
     UnitOfVolume,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import EmsConfigEntry
@@ -57,10 +57,14 @@ def _auto_aan_paal(d: dict) -> str | None:
     return next((x.get("naam") for x in a.get("autos") or [] if x.get("id") == a.get("gekozen")), None)
 
 
+def _aanwezig(v: Any) -> bool:
+    return bool(v) or (v == 0 and v is not False)        # 0 graden is ook een meting
+
+
 @dataclass(frozen=True, kw_only=True)
 class EmsSensorDescription(SensorEntityDescription):
     waarde: Callable[[dict], Any]
-    # Alleen aanmaken als dit pad in de eerste meting waar is (auto, boiler).
+    # Pas aanmaken als dit pad een waarde heeft (auto, boiler, batterijruimte).
     alleen_als: tuple[str, ...] | None = None
 
 
@@ -128,6 +132,11 @@ SENSOREN: tuple[EmsSensorDescription, ...] = (
         key="boiler_temperatuur", waarde=_pad("boiler", "temp_c"),
         native_unit_of_measurement=UnitOfTemperature.CELSIUS, device_class=SensorDeviceClass.TEMPERATURE,
         state_class=SensorStateClass.MEASUREMENT, alleen_als=BOILER),
+    # Temperatuur van de batterijruimte, niet van het huis (bron gekozen in de portal).
+    EmsSensorDescription(
+        key="ruimte_temperatuur", waarde=_pad("ruimte", "temp_c"),
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS, device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT, alleen_als=("ruimte", "temp_c")),
     _prijs("prijs_nu", "nu"),
     _prijs("prijs_terug_nu", "terug_nu"),
     _prijs("prijs_over_een_uur", "over_een_uur"),
@@ -159,6 +168,9 @@ SENSOREN: tuple[EmsSensorDescription, ...] = (
     _gemiddeld("gas_gemiddeld_dag", "gas", "gemiddeld_dag_m3", UnitOfVolume.CUBIC_METERS, GAS),
     _meter("water_vandaag", "water", "vandaag_l", UnitOfVolume.LITERS, SensorDeviceClass.WATER, WATER),
     _gemiddeld("water_gemiddeld_dag", "water", "gemiddeld_dag_l", UnitOfVolume.LITERS, WATER),
+    # Welk huis de kaart tekent: modern of traditioneel, gekozen in de portal.
+    EmsSensorDescription(key="huis_stijl", waarde=_pad("huis_stijl"),
+                         entity_category=EntityCategory.DIAGNOSTIC, alleen_als=("huis_stijl",)),
     EmsSensorDescription(
         key="data_leeftijd", waarde=_pad("data_leeftijd_s"), native_unit_of_measurement=UnitOfTime.SECONDS,
         device_class=SensorDeviceClass.DURATION, entity_category=EntityCategory.DIAGNOSTIC),
@@ -168,11 +180,19 @@ SENSOREN: tuple[EmsSensorDescription, ...] = (
 async def async_setup_entry(hass: HomeAssistant, entry: EmsConfigEntry,
                             async_add_entities: AddEntitiesCallback) -> None:
     coordinator = entry.runtime_data
-    data = coordinator.data or {}
-    async_add_entities(
-        EmsSensor(coordinator, d) for d in SENSOREN
-        if d.alleen_als is None or _pad(*d.alleen_als)(data)
-    )
+    nog = list(SENSOREN)
+
+    @callback
+    def _toevoegen() -> None:
+        """Ook na de start: zwijgt een meter net dan, dan bleef zijn sensor weg tot de volgende herstart."""
+        data = coordinator.data or {}
+        nieuw = [d for d in nog if d.alleen_als is None or _aanwezig(_pad(*d.alleen_als)(data))]
+        if nieuw:
+            nog[:] = [d for d in nog if d not in nieuw]
+            async_add_entities(EmsSensor(coordinator, d) for d in nieuw)
+
+    _toevoegen()
+    entry.async_on_unload(coordinator.async_add_listener(_toevoegen))
 
 
 class EmsSensor(EmsEntity, SensorEntity):

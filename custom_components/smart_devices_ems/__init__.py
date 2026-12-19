@@ -12,7 +12,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN, KAART_BESTANDEN, KAART_URLS, VERSIE
+from .const import DOMAIN, KAART_BESTANDEN, KAART_EXTRA, KAART_URLS, VERSIE
 from .coordinator import EmsCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -37,7 +37,7 @@ async def _registreer_kaart(hass: HomeAssistant) -> None:
     hass.data[f"{DOMAIN}_kaart"] = True
     www = Path(__file__).parent / "www"
     await hass.http.async_register_static_paths([
-        StaticPathConfig(u, str(www / b), True) for u, b in zip(KAART_URLS, KAART_BESTANDEN)])
+        StaticPathConfig(f"/{DOMAIN}/{b}", str(www / b), True) for b in KAART_BESTANDEN + KAART_EXTRA])
     for kaart_url in KAART_URLS:
         url = f"{kaart_url}?v={VERSIE}"
         try:

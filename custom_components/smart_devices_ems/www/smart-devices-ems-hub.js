@@ -438,7 +438,7 @@ const CSS = `
 .huis-scherm { display: grid; grid-template-columns: 620px 1fr; height: 100%; }
 .huis-plek { display: flex; align-items: center; padding: 8px 0 8px 8px; }
 .huis-plek > * { width: 100%; --ha-card-border-width: 0; --ha-card-box-shadow: none; --ha-card-background: transparent; }
-.paneel { padding: 24px 26px 22px 6px; display: flex; flex-direction: column; gap: 18px; }
+.paneel { padding: 24px 26px 22px 16px; display: flex; flex-direction: column; gap: 18px; }
 .mix { display: flex; flex-direction: column; gap: 8px; }
 .mix-titel { font-size: 16px; color: var(--h-muted); }
 .mix-balk { display: flex; height: 16px; border-radius: 8px; overflow: hidden; gap: 3px; background: var(--h-fill); }

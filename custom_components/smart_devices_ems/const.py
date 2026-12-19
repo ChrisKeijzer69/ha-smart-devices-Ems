@@ -13,8 +13,11 @@ STATUS_PAD = "/api/apparaat/status"
 # De portal ververst per halve minuut; vaker vragen heeft geen zin.
 SCAN_INTERVAL = timedelta(seconds=30)
 
-VERSIE = "0.3.2"          # gelijk houden met manifest.json
+VERSIE = "0.4.0"          # gelijk houden met manifest.json
 # De dashboardkaarten in www/: het huis, en het scherm voor een Google Nest Hub
 # (dat de huiskaart gebruikt voor zijn weergave "huis").
 KAART_BESTANDEN = ("smart-devices-ems-huis.js", "smart-devices-ems-hub.js")
 KAART_URLS = tuple(f"/{DOMAIN}/{b}" for b in KAART_BESTANDEN)
+# Het 3D-huis (met Three.js, ruim 500 kB): de huiskaart laadt het zelf, dus geen dashboardbron.
+# Gemaakt bestand, niet met de hand wijzigen: portal/frontend/scripts/bundel_ha.mjs in de EMS-repo.
+KAART_EXTRA = ("smart-devices-ems-huis3d.js",)

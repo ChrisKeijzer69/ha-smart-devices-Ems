@@ -333,7 +333,6 @@ const HUB_CSS = `
 ha-card { overflow: visible; background: none; border: 0; box-shadow: none; }
 .beeld, .beeld.nacht { overflow: visible; background: none; }
 canvas { inset: auto; left: calc(var(--hub-x) * -1px); top: calc(var(--hub-y) * -1px); width: calc(var(--hub-b) * 1px); height: calc(var(--hub-h) * 1px); }
-.beeld:not(.nacht) canvas { filter: brightness(.93); }
 .huis-stil { opacity: 1; }
 `;
 

@@ -127,12 +127,10 @@ class SmartDevicesEmsHuis extends HTMLElement {
       rust: this._config?.beweging === false,
       donker: !!this._m?.isDonker(nu, stand.lat, stand.lon),
       beeld: this._m?.huisBeeld(stand, { uur: this._m.uurNL(nu), stil: stand.stil }),
-      // Donker thema: de hele kaart is een landschap (zoals de portal, 20 dec 2026).
-      landschap: !!hass.themes?.darkMode && !this._config?.hub && !!this._m && !this._mislukt,
+      // De hele kaart is een landschap, bij elk thema gelijk (zoals de portal, 20 dec 2026).
+      landschap: !this._config?.hub && !!this._m && !this._mislukt,
       lucht: this._m?.lucht(this._m.zonHoogte(nu, stand.lat, stand.lon), stand.weer?.soort).join(","),
     };
-    // Ander thema is een andere opbouw (grond tot de rand): huis opnieuw maken.
-    if (this._huis && this._d && d.landschap !== this._d.landschap) this._vrij();
     const sleutel = JSON.stringify(d);
     if (sleutel === this._sleutel) return;          // niets veranderd: niet opnieuw tekenen
     this._sleutel = sleutel;
@@ -342,10 +340,10 @@ dd.veel { font-weight: 600; color: inherit; }
 .breed dl > div { order: 0; padding: 11px 0; }
 .breed dl > div:nth-child(-n+2) { border-top: 0; }
 .huis-stil { filter: grayscale(1); opacity: .6; }
-/* Donker thema: de kaart is een landschap. Het doek steekt uit tot de rand (opKaart in huis3d.js,
+/* De kaart is een landschap, bij elk thema gelijk. Het doek steekt uit tot de rand (opKaart in huis3d.js,
    die zet ook --horizon); dieper in de grond donkerder, want daar staan de getallen. */
 .landschap {
-  --ha-card-header-color: #fff; --secondary-text-color: #D3DEE4; --divider-color: rgba(255,255,255,.16);
+  --primary-text-color: #fff; --ha-card-header-color: #fff; --secondary-text-color: #D3DEE4; --divider-color: rgba(255,255,255,.16);
   --secondary-background-color: rgba(255,255,255,.18);
   position: relative; border: 0; color: #fff;
   background: linear-gradient(var(--lucht)) 0 0 / 100% var(--horizon, 50%) no-repeat #4A3424;

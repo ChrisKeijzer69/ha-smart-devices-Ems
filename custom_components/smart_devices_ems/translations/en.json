@@ -70,6 +70,18 @@
       "ruimte_temperatuur": {
         "name": "Battery room temperature"
       },
+      "weer": {
+        "name": "Weather",
+        "state": {
+          "zon": "Sunny",
+          "half": "Partly cloudy",
+          "wolk": "Cloudy",
+          "mist": "Fog",
+          "regen": "Rain",
+          "sneeuw": "Snow",
+          "onweer": "Thunderstorm"
+        }
+      },
       "huis_stijl": {
         "name": "House design"
       },

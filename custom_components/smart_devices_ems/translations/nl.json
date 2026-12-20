@@ -70,6 +70,18 @@
       "ruimte_temperatuur": {
         "name": "Temperatuur batterijruimte"
       },
+      "weer": {
+        "name": "Weer",
+        "state": {
+          "zon": "Zonnig",
+          "half": "Half bewolkt",
+          "wolk": "Bewolkt",
+          "mist": "Mist",
+          "regen": "Regen",
+          "sneeuw": "Sneeuw",
+          "onweer": "Onweer"
+        }
+      },
       "huis_stijl": {
         "name": "Huis op de kaart"
       },

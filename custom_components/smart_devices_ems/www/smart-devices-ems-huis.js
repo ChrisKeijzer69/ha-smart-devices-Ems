@@ -164,11 +164,12 @@ class SmartDevicesEmsHuis extends HTMLElement {
       }
       this._sleutel = null;
       this.hass = this._hass;                       // nu pas zijn de zin en dag of nacht bekend
+      this.dispatchEvent(new Event("ems-geladen"));    // het Nest Hub-scherm wil de luchtkleur
       if (!this.isConnected || this._d.leeg) return;
       const doek = this._doek = document.createElement("canvas");
       doek.setAttribute("aria-hidden", "true");
       this.shadowRoot.querySelector(".beeld").prepend(doek);
-      this._huis = this._m.maakHuis(doek);
+      this._huis = this._m.maakHuis(doek, this._config?.hub);
       // Een telefoon neemt het 3D-beeld soms terug (geheugen, lang op de achtergrond):
       // opnieuw opbouwen; gebeurt het binnen tien minuten weer, dan alleen de regels.
       doek.addEventListener("webglcontextlost", () => {
@@ -202,7 +203,7 @@ class SmartDevicesEmsHuis extends HTMLElement {
     }
     // Het geraamte blijft staan: het 3D-doek mag niet bij elke meting opnieuw.
     if (!root.querySelector(".huis")) {
-      root.innerHTML = `<style>${CSS}</style><ha-card><h1 class="card-header"></h1>
+      root.innerHTML = `<style>${CSS}${this._config?.hub ? HUB_CSS : ""}</style><ha-card><h1 class="card-header"></h1>
         <div class="huis" role="group"><div class="beeld"><div class="over"></div></div><div class="onder"></div></div></ha-card>`;
     }
     const titel = root.querySelector("h1"), vak = root.querySelector(".beeld");
@@ -219,16 +220,19 @@ class SmartDevicesEmsHuis extends HTMLElement {
     }
     this._breedte();
     vak.classList.toggle("nacht", d.donker);
-    root.querySelector(".over").innerHTML = this._huis ? overHtml(d, this._m) : "";
-    root.querySelector(".onder").innerHTML = onderHtml(d, this._m, this._config?.mix !== false);
-    if (this._huis) this._huis.zet(d);
-    else this._start();
+    if (this._huis) this._huis.zet(d);               // eerst: plek() rekent met de ingestelde camera
+    const hub = this._config?.hub;
+    root.querySelector(".over").innerHTML = !this._huis ? "" : hub
+      ? labelsHtml(s, this._huis.plek()) : hemelHtml(d, this._m) + labelsHtml(s, this._m.PLEK);
+    root.querySelector(".onder").innerHTML = hub ? "" : onderHtml(d, this._m);
+    if (this._huis) return;
+    this._start();
   }
 }
 
-// Zon of maan (op de zonnestand) en de getallen in het huis, alleen bij een meting.
+// De getallen in het huis, alleen bij een meting.
 // De temperatuur boven de accu is die van de batterijruimte, niet van het huis.
-function overHtml({ stand: s, donker }, { BRON, PLEK }) {
+function labelsHtml(s, plekken) {
   const labels = [["soc", s.soc != null ? pct(s.soc) : "\u2014", "Accu"]];
   if (s.ruimteTemp != null) {
     labels.push(["ruimte", s.ruimteTemp.toLocaleString("nl-NL", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "\u00b0",
@@ -236,12 +240,16 @@ function overHtml({ stand: s, donker }, { BRON, PLEK }) {
   }
   if (s.heeftAuto && s.autoSoc != null) labels.push(["auto", pct(s.autoSoc), "Auto"]);
   if (s.heeftBoiler && s.temp != null) labels.push(["boiler", Math.round(s.temp) + "\u00b0", "Boiler"]);
+  return labels.map(([plek, tekst, naam]) => `<span class="label cijfer" title="${naam}" style="left:${plekken[plek].x}%;top:${plekken[plek].y}%">${tekst}</span>`).join("");
+}
+
+// Zon of maan, op de zonnestand.
+function hemelHtml({ stand: s, donker }, { BRON }) {
   const hemel = donker
     ? `<path transform="translate(22 22)" d="M4 -11A11 11 0 1 0 11 4 9 9 0 0 1 4 -11Z" fill="${MAAN}" />`
     : `<g transform="translate(22 22)" opacity="${s.pv > 50 ? 1 : 0.35}"><circle r="9" fill="${BRON.zon}" />
        ${[0, 1, 2, 3, 4, 5, 6, 7].map((a) => `<path d="M0 -13.5V-17.5" transform="rotate(${a * 45})" stroke="${BRON.zon}" stroke-width="2.4" stroke-linecap="round" />`).join("")}</g>`;
-  return (s.heeftZon || donker ? `<svg viewBox="0 0 44 44" class="hemel" aria-hidden="true">${hemel}</svg>` : "")
-    + labels.map(([plek, tekst, naam]) => `<span class="label cijfer" title="${naam}" style="left:${PLEK[plek].x}%;top:${PLEK[plek].y}%">${tekst}</span>`).join("");
+  return s.heeftZon || donker ? `<svg viewBox="0 0 44 44" class="hemel" aria-hidden="true">${hemel}</svg>` : "";
 }
 
 function zin({ stand: s, beeld }) {
@@ -255,10 +263,9 @@ function zin({ stand: s, beeld }) {
 const accuStatus = (w) => (w > 50 ? "laadt" : w < -50 ? "levert" : "wacht");
 const netStatus = (w) => (w > 50 ? "uit het net" : w < -50 ? "terug" : "geen");
 
-// Balk met bronnen, de zin en de regels. mix: false (Nest Hub) laat balk en zin weg, want die
-// staan daar in het zijpaneel; de regels blijven, want het huis zelf toont geen vermogens.
+// Balk met bronnen, de zin en de regels.
 // Zonder m (bundel nog niet of niet geladen) alleen de regels.
-function onderHtml(d, m, metMix) {
+function onderHtml(d, m) {
   const s = d.stand, kl = m?.BRON ?? {};
   const rijen = [
     s.heeftZon && { naam: "Zon", status: s.pv > 50 ? "levert" : "geen", w: s.pv, bron: "zon" },
@@ -268,7 +275,7 @@ function onderHtml(d, m, metMix) {
     { naam: "Net", status: netStatus(s.grid), w: s.grid, bron: "net" },
     s.heeftBoiler && { naam: "Boiler", status: s.boilerPil, w: s.boiler, waarschuwing: s.boilerUitMaarAan },
   ].filter(Boolean).map((r) => (s.mist.includes(r.naam.toLowerCase()) ? { ...r, status: "", w: 0, tekst: "\u2014" } : r));
-  return (m && metMix ? `<div class="balk" aria-hidden="true">${d.beeld.bronnen.map((b) => `<i style="flex-grow:${b.w};background:${kl[b.bron]}"></i>`).join("")}</div>
+  return (m ? `<div class="balk" aria-hidden="true">${d.beeld.bronnen.map((b) => `<i style="flex-grow:${b.w};background:${kl[b.bron]}"></i>`).join("")}</div>
     <p>${zin(d)}</p>` : "")
     + `<dl>${rijen.map((r) => `<div class="${r.bron ? "bron" : ""}">
       <dt>${r.bron ? `<span class="stip" style="background:${kl[r.bron] ?? "transparent"}"></span>` : ""}${r.naam}</dt>
@@ -319,6 +326,15 @@ dd.veel { font-weight: 600; color: inherit; }
 .breed dl > div { order: 0; padding: 11px 0; }
 .breed dl > div:nth-child(-n+2) { border-top: 0; }
 .huis-stil { filter: grayscale(1); opacity: .6; }
+`;
+// Op het Nest Hub-scherm (hub: {x, y, b, h}, zie smart-devices-ems-hub.js) steekt het doek buiten
+// zijn vak uit tot de rand van het scherm, en tekent dat scherm de lucht en de getallen.
+const HUB_CSS = `
+ha-card { overflow: visible; background: none; border: 0; box-shadow: none; }
+.beeld, .beeld.nacht { overflow: visible; background: none; }
+canvas { inset: auto; left: calc(var(--hub-x) * -1px); top: calc(var(--hub-y) * -1px); width: calc(var(--hub-b) * 1px); height: calc(var(--hub-h) * 1px); }
+.beeld:not(.nacht) canvas { filter: brightness(.93); }
+.huis-stil { opacity: 1; }
 `;
 
 // -- Instelscherm in de dashboard-editor --------------------------------------

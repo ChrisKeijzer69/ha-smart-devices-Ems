@@ -30,6 +30,7 @@ from .entity import EmsEntity
 
 PRIJS = "EUR/kWh"
 ACTIES = ["zon", "net", "levert", "wacht", "onderhoud"]
+WEER = ["zon", "half", "wolk", "mist", "regen", "sneeuw", "onweer"]
 AUTO_STATUS = ["kabel_los", "aangesloten", "laadt", "vol", "wacht_op_zon", "wacht"]
 
 
@@ -66,6 +67,7 @@ class EmsSensorDescription(SensorEntityDescription):
     waarde: Callable[[dict], Any]
     # Pas aanmaken als dit pad een waarde heeft (auto, boiler, batterijruimte).
     alleen_als: tuple[str, ...] | None = None
+    extra: Callable[[dict], Any] | None = None          # attributen
 
 
 def _vermogen(key: str, veld: str, alleen_als=None) -> EmsSensorDescription:
@@ -171,6 +173,11 @@ SENSOREN: tuple[EmsSensorDescription, ...] = (
     # Welk huis de kaart tekent: modern of traditioneel, gekozen in de portal.
     EmsSensorDescription(key="huis_stijl", waarde=_pad("huis_stijl"),
                          entity_category=EntityCategory.DIAGNOSTIC, alleen_als=("huis_stijl",)),
+    # Weer bij de installatie (portal, 20 dec 2026), voor het Nest Hub-scherm.
+    EmsSensorDescription(
+        key="weer", waarde=_pad("weer", "soort"), device_class=SensorDeviceClass.ENUM, options=WEER,
+        alleen_als=("weer", "soort"),
+        extra=lambda d: {k: (d.get("weer") or {}).get(k) for k in ("temp_c", "dag", "uren")}),
     EmsSensorDescription(
         key="data_leeftijd", waarde=_pad("data_leeftijd_s"), native_unit_of_measurement=UnitOfTime.SECONDS,
         device_class=SensorDeviceClass.DURATION, entity_category=EntityCategory.DIAGNOSTIC),
@@ -197,6 +204,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EmsConfigEntry,
 
 class EmsSensor(EmsEntity, SensorEntity):
     entity_description: EmsSensorDescription
+    _unrecorded_attributes = frozenset({"uren"})          # niet elke 30 s in de database
 
     def __init__(self, coordinator, description: EmsSensorDescription) -> None:
         super().__init__(coordinator, description.key)
@@ -205,3 +213,8 @@ class EmsSensor(EmsEntity, SensorEntity):
     @property
     def native_value(self) -> Any:
         return self.entity_description.waarde(self.coordinator.data or {})
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        extra = self.entity_description.extra
+        return extra(self.coordinator.data or {}) if extra else None

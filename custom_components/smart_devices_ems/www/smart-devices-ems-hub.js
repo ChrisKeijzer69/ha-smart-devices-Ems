@@ -9,8 +9,9 @@
 //
 // Twee weergaven:
 //   weergave: ringen  grote ringen en getallen, zoals het HomeWizard Energy Display
-//   weergave: huis    de huistekening van smart-devices-ems-huis met een zijpaneel
-// Standaard donker (thema: donker); "ha" volgt het thema van Home Assistant.
+//   weergave: huis    het 3D-huis in het landschap, met het weer en alle getallen van nu
+// Ringen: standaard donker (thema: donker); "ha" volgt het thema van Home Assistant. Het huis heeft
+// altijd een lucht, gekleurd naar de zonnestand en het weer (lucht() in de portal, utils/lucht.js).
 //
 // vindEntiteiten en fmtW zijn een kopie van smart-devices-ems-huis.js (zelfde map);
 // pas ze daar ook aan. Puur ASCII, om dezelfde reden als die kaart.
@@ -26,7 +27,6 @@ const THEMA = {
   licht: { bg: "#F3F4EF", card: "#FFFFFF", fill: "#F6F7F3", line: "#E3E6DE", ink: "#101614", muted: "#5D6661", waarsch: "#7A3E00", waarschBg: "#FFF4E5" },
   donker: { bg: "#0D1210", card: "#161D1A", fill: "#1C2521", line: "#26302B", ink: "#ECF1EE", muted: "#9CA9A2", waarsch: "#FFCF8A", waarschBg: "#33260F" },
 };
-const ACTIE_KLEUR = { levert: KLEUR.levert, zon: KLEUR.zon, net: KLEUR.net, wacht: KLEUR.wacht, onderhoud: KLEUR.wacht };
 
 function vindEntiteiten(hass, deviceId) {
   const per = {};
@@ -81,10 +81,11 @@ function leesStand(hass, ent) {
     gas: getal("gas_vandaag"), gasGem: getal("gas_gemiddeld_dag"),
     water: getal("water_vandaag"), waterGem: getal("water_gemiddeld_dag"),
     heeftGas: !!ent.gas_vandaag, heeftWater: !!ent.water_vandaag,
-    aiNu: tekst("ai_nu"), aiActie: tekst("ai_nu_actie"),
-    aiStraks: tekst("ai_straks"), aiStraksOm: fmtTijd(tekst("ai_straks_om")),
     verouderd: tekst("verouderd") === "on",
     leeg: !ent.vermogen_huis,
+    boilerInHuis: tekst("boiler_in_huis") !== "off",
+    weer: tekst("weer") && st("weer").attributes?.temp_c != null ? { ...st("weer").attributes, soort: st("weer").state } : null,
+    onbekend: ["vermogen_huis", "vermogen_net", "vermogen_accu"].some((k) => tekst(k) == null),
   };
 }
 
@@ -92,35 +93,6 @@ const AUTO_TEKST = {
   kabel_los: "kabel los", aangesloten: "aangesloten", laadt: "laadt",
   vol: "vol", wacht_op_zon: "wacht op zon", wacht: "wacht",
 };
-
-// "Je stroom komt nu van" / "en gaat naar": zelfde verdeling als de huiskaart.
-function balk(delen) {
-  const zicht = delen.filter((d) => d.w > 50);
-  const tot = zicht.reduce((a, d) => a + d.w, 0) || 1;
-  return zicht.map((d) => ({ ...d, pct: Math.round(d.w / tot * 100) }));
-}
-function mixen(s) {
-  return [
-    { titel: "Je stroom komt nu van", delen: balk([
-      { naam: "zon", w: Math.max(0, s.pv), kleur: KLEUR.zon },
-      { naam: "accu", w: Math.max(0, -s.bat), kleur: KLEUR.levert },
-      { naam: "net", w: Math.max(0, s.grid), kleur: KLEUR.net },
-    ]) },
-    { titel: "en gaat naar", delen: balk([
-      // Huis in de tekstkleur en auto lichtgroen, zoals "Nu in huis" in de portal (16 okt 2026).
-      { naam: "huis", w: Math.max(0, s.huis), kleur: KLEUR.huis },
-      { naam: "auto", w: Math.max(0, s.auto ?? 0), kleur: RING.auto },
-      { naam: "boiler", w: Math.max(0, s.boiler ?? 0), kleur: KLEUR.boiler },
-      { naam: "accu", w: Math.max(0, s.bat), kleur: ACTIE_KLEUR[s.aiActie] ?? KLEUR.levert },
-      { naam: "terug naar net", w: Math.max(0, -s.grid), kleur: KLEUR.levert },
-    ]) },
-  ];
-}
-const mixHtml = (m) => `<div class="mix">
-  <div class="mix-titel">${m.titel}</div>
-  <div class="mix-balk">${m.delen.map((d) => `<i style="flex-grow:${d.w};background:${d.kleur}"></i>`).join("")}</div>
-  <div class="mix-legenda">${m.delen.map((d) => `<span><b style="background:${d.kleur}"></b>${d.naam} ${d.pct}%</span>`).join("") || "<span>niets</span>"}</div>
-</div>`;
 
 // -- Weergave "ringen": zoals het HomeWizard Energy Display -----------------
 // Zelfde kleuren als STREAM in de portal (portal/frontend/src/utils/colors.js):
@@ -278,19 +250,54 @@ function ringenGasWaterHtml(s, cfg) {
   </div>`;
 }
 
-function huisPaneelHtml(s) {
-  return `<div class="huis-scherm">
+// -- Weergave "huis": lucht, huis en grond over het hele scherm ---------------
+// Alleen wat er nu gebeurt, geen planning (keuze Chris, 20 dec 2026). Boven de horizon het weer en
+// de klok, in de grond alle getallen in een rij met vaste kolommen. Het doek van het 3D-huis is
+// het hele scherm; HUIS zegt waar het huis zelf daarin staat.
+const HUIS = { x: 104, y: 108, b: B, h: H };
+const ZACHT = "#D3DEE4";                          // = TEKST_ZACHT in utils/lucht.js (contrast getest)
+const WOLK = `<path d="M12 31a7 7 0 0 1 .6-14A10 10 0 0 1 32 15.5a8 8 0 0 1 0 15.5Z" fill="#DCE5EA" />`;
+const ZON = `<circle cx="22" cy="22" r="8" fill="#F9B233" /><g stroke="#F9B233" stroke-width="2.6" stroke-linecap="round">${
+  [0, 1, 2, 3, 4, 5, 6, 7].map((a) => `<path d="M22 6V10" transform="rotate(${a * 45} 22 22)" />`).join("")}</g>`;
+const MAAN = `<path transform="translate(22 22) scale(1.1)" d="M4 -11A11 11 0 1 0 11 4 9 9 0 0 1 4 -11Z" fill="#E9E4C9" />`;
+const hoog = (g) => `<g transform="translate(0 -5)">${g}</g>`;
+function weerIcoon(soort, dag) {
+  const bol = dag ? ZON : MAAN;
+  const binnen = {
+    half: `<g transform="translate(8 -5) scale(.85)">${bol}</g><g transform="translate(-1 6) scale(.95)">${WOLK}</g>`,
+    wolk: WOLK,
+    mist: hoog(WOLK) + `<path d="M10 32H34M14 38H30" stroke="#DCE5EA" stroke-width="2.6" stroke-linecap="round" />`,
+    regen: hoog(WOLK) + `<path d="M15 31l-2 6M23 31l-2 6M31 31l-2 6" stroke="#7FB4FF" stroke-width="2.6" stroke-linecap="round" />`,
+    sneeuw: hoog(WOLK) + `<g fill="#fff"><circle cx="14" cy="33" r="2" /><circle cx="22" cy="37" r="2" /><circle cx="30" cy="33" r="2" /></g>`,
+    onweer: hoog(WOLK) + `<path d="M24 27l-6 8h5l-2 7 8-10h-5l3-5Z" fill="#F9B233" />`,
+  }[soort] ?? bol;                                // zon, of geen weer bekend: alleen zon of maan
+  return `<svg viewBox="0 0 44 44" aria-hidden="true">${binnen}</svg>`;
+}
+const graden = (v) => `${v}\u00b0`;
+
+function huisHtml(s, donker) {
+  const watt = (v) => { const f = fmtW(v); return `${f.getal}<small>${f.eenheid}</small>`; };
+  const doet = (v, plus, min, nul) => (v > 50 ? plus : v < -50 ? min : nul);
+  const boilerAan = (s.boiler ?? 0) > 50;
+  const getallen = [
+    ["Zon", doet(s.pv, "levert", "geen", "geen"), watt(s.pv), KLEUR.zon],
+    ["Accu", doet(s.bat, "laadt", "levert", "wacht"), watt(s.bat), "#22C08A"],
+    ["Net", doet(s.grid, "afname", "terug", "geen"), watt(s.grid), KLEUR.net],
+    ["Huis", "verbruikt", watt(s.huis)],
+    s.heeftAuto && ["Auto", AUTO_TEKST[s.autoStatus] ?? (s.auto > 50 ? "laadt" : "wacht"), watt(s.auto)],
+    // Boiler op "uit" niet tonen, tenzij hij toch stroom trekt (zoals de huiskaart).
+    s.heeftBoiler && (s.boilerInHuis || boilerAan) && ["Boiler", boilerAan ? "warmt op" : "uit", watt(s.boiler)],
+    ["Stroomprijs", "per kWh", `${fmtCt(s.prijs)}<small>ct</small>`],
+    ["Bespaard", "vandaag", s.bespaard != null ? `<small>\u20ac</small>${nl(s.bespaard, 2)}` : "\u2014"],
+  ].filter(Boolean);
+  const w = s.weer;
+  return `<div class="nu-scherm">
     <div class="huis-plek"></div>
-    <section class="paneel">
-      <div class="klok cijfer" data-klok></div>
-      ${s.aiNu ? `<p class="ai-nu groot"><b style="background:${ACTIE_KLEUR[s.aiActie] ?? KLEUR.wacht}"></b>${esc(s.aiNu)}</p>` : ""}
-      ${s.aiStraks ? `<p class="ai-straks">${s.aiStraksOm ? `<span>Vanaf ${s.aiStraksOm}</span>` : "<span>Straks</span>"}${esc(s.aiStraks)}</p>` : ""}
-      ${mixen(s).map(mixHtml).join("")}
-      <div class="mini">
-        <div><span>Stroomprijs</span><b class="cijfer">${fmtCt(s.prijs)} ct</b></div>
-        <div><span>Bespaard vandaag</span><b class="cijfer">${s.bespaard != null ? "\u20ac " + nl(s.bespaard, 2) : "\u2014"}</b></div>
-      </div>
-    </section>
+    <div class="nu-weer">${weerIcoon(w?.soort, w ? w.dag : !donker)}${w ? graden(w.temp_c) : ""}</div>
+    <div class="klok cijfer" data-klok></div>
+    <div class="uren cijfer">${(w?.uren ?? []).filter((u) => u.om * 1000 > Date.now()).map((u) => `<div><span>${fmtTijd(u.om * 1000)}</span>${weerIcoon(u.soort, u.dag)}${graden(u.temp_c)}</div>`).join("")}</div>
+    <section class="band" style="grid-template-columns:repeat(${getallen.length},minmax(0,1fr))">${getallen.map(([naam, status, v, kleur]) =>
+      `<div><b class="cijfer">${v}</b><span>${kleur ? `<i style="background:${kleur}"></i>` : ""}${naam}</span><span class="doet">${status}</span></div>`).join("")}</section>
   </div>`;
 }
 
@@ -306,7 +313,7 @@ class SmartDevicesEmsHub extends HTMLElement {
   }
 
   _huisConfig() {
-    return { mix: false, beweging: this._config.beweging, apparaat: this._config.apparaat, zon: this._config.zon };
+    return { hub: HUIS, beweging: this._config.beweging, apparaat: this._config.apparaat, zon: this._config.zon };
   }
 
   getCardSize() { return 10; }
@@ -316,8 +323,14 @@ class SmartDevicesEmsHub extends HTMLElement {
     this._hass = hass;
     if (!this._config) return;
     const ent = vindEntiteiten(hass, this._config.apparaat);
-    const s = leesStand(hass, ent);
-    const sleutel = JSON.stringify(s);
+    let s = leesStand(hass, ent);
+    // Portal onbereikbaar: alle sensoren vallen weg. Dan de laatste stand met een melding, geen nullen.
+    if (!s.onbekend) this._laatste = s;
+    else if (this._laatste) s = { ...this._laatste, verouderd: true };
+    const hoogte = this._m?.zonHoogte(Date.now(), hass.config?.latitude || 0, hass.config?.longitude || 0) ?? 90;
+    this._lucht = this._m?.lucht(hoogte, s.weer?.soort) ?? ["#37587A", "#476273"];
+    this._donker = hoogte < -0.833;
+    const sleutel = JSON.stringify([s, this._lucht, this._donker]);
     if (this._huis) this._huis.hass = hass;
     if (sleutel === this._sleutel) return;
     this._sleutel = sleutel;
@@ -352,11 +365,12 @@ class SmartDevicesEmsHub extends HTMLElement {
     const vars = th ? `--h-bg:${th.bg};--h-card:${th.card};--h-fill:${th.fill};--h-line:${th.line};--h-ink:${th.ink};--h-muted:${th.muted};--h-w:${th.waarsch};--h-wbg:${th.waarschBg};`
       + `--primary-text-color:${th.ink};--secondary-text-color:${th.muted};--divider-color:${th.line};--card-background-color:${th.card};--ha-card-background:${th.card};--secondary-background-color:${th.fill};` : "";
     const huis = this._config.weergave === "huis";
+    const lucht = huis && !s.leeg ? `--h-ink:#fff;--h-muted:${ZACHT};background:linear-gradient(${this._lucht.join(",")});` : "";
     let inhoud;
     if (s.leeg) inhoud = `<div class="leeg">Geen Smart Devices EMS gevonden. Voeg eerst de integratie toe.</div>`;
-    else inhoud = huis ? huisPaneelHtml(s) : ringenHtml(s, this._config);
+    else inhoud = huis ? huisHtml(s, this._donker) : ringenHtml(s, this._config);
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
-      <div class="buiten" style="${vars}"><div class="canvas">
+      <div class="buiten" style="${vars}${lucht}"><div class="canvas">
         ${s.verouderd ? `<div class="oud">Geen verse gegevens van de installatie</div>` : ""}
         ${inhoud}
       </div></div>`;
@@ -364,10 +378,11 @@ class SmartDevicesEmsHub extends HTMLElement {
       // De twee kaarten zijn aparte bronnen en laden in willekeurige volgorde.
       customElements.whenDefined("smart-devices-ems-huis").then(() => { this._sleutel = null; this.hass = this._hass; });
     } else if (huis && !s.leeg) {
-      // De tekening zelf komt uit de huiskaart, zonder balken (die staan in het paneel).
+      // De tekening zelf komt uit de huiskaart, zonder regels (die staan in de band).
       if (!this._huis) {
         this._huis = document.createElement("smart-devices-ems-huis");
         this._huis.setConfig(this._huisConfig());
+        this._huis.addEventListener("ems-geladen", () => { this._m = this._huis?._m; this.hass = this._hass; }, { once: true });
       }
       this.shadowRoot.querySelector(".huis-plek").appendChild(this._huis);
       this._huis.hass = this._hass;
@@ -433,27 +448,28 @@ const CSS = `
 .balk i { display: block; height: 100%; border-radius: 3px; }
 .balk.schuif b { position: absolute; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 8px; }
 .regel-label { margin-top: 7px; font-size: 15px; color: var(--h-muted); white-space: nowrap; }
-.ai-nu { margin: 0; font-size: 19px; line-height: 1.3; font-weight: 600; display: flex; gap: 10px; }
-.ai-nu b { flex: none; width: 12px; height: 12px; border-radius: 6px; margin-top: 7px; }
-.ai-nu.groot { font-size: 24px; }
-.ai-straks { margin: 0; font-size: 16px; line-height: 1.35; color: var(--h-muted); }
-.ai-straks span { display: block; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 2px; }
 
-.huis-scherm { display: grid; grid-template-columns: 620px 1fr; height: 100%; }
-.huis-plek { display: flex; align-items: center; padding: 8px 0 8px 8px; }
-.huis-plek > * { width: 100%; --ha-card-border-width: 0; --ha-card-box-shadow: none; --ha-card-background: transparent; }
-.paneel { padding: 24px 26px 22px 16px; display: flex; flex-direction: column; gap: 18px; }
-.mix { display: flex; flex-direction: column; gap: 8px; }
-.mix-titel { font-size: 16px; color: var(--h-muted); }
-.mix-balk { display: flex; height: 16px; border-radius: 8px; overflow: hidden; gap: 3px; background: var(--h-fill); }
-.mix-balk i { display: block; height: 100%; min-width: 0; }
-.mix-legenda { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 16px; color: var(--h-muted); }
-.mix-legenda span { display: inline-flex; align-items: center; gap: 7px; }
-.mix-legenda b { width: 10px; height: 10px; border-radius: 3px; }
-.mini { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.mini div { background: var(--h-card); border: 1px solid var(--h-line); border-radius: 18px; padding: 12px 16px; display: flex; flex-direction: column; gap: 2px; }
-.mini span { font-size: 15px; color: var(--h-muted); }
-.mini b { font-size: 30px; font-weight: 700; }
+.nu-scherm { position: relative; height: 100%; overflow: hidden; }
+.huis-plek { position: absolute; left: ${HUIS.x}px; top: ${HUIS.y}px; width: 624px;
+  --hub-x: ${HUIS.x}; --hub-y: ${HUIS.y}; --hub-b: ${HUIS.b}; --hub-h: ${HUIS.h}; }
+/* dieper in de grond donkerder: daar staan de getallen */
+.nu-scherm::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 150px; z-index: 1;
+  background: linear-gradient(rgba(38,24,14,0), rgba(38,24,14,.62) 45%); }
+.nu-weer { position: absolute; left: 232px; top: 30px; display: flex; align-items: center; gap: 14px; font-size: 46px; font-weight: 500; line-height: 1; }
+.nu-weer svg { width: 104px; height: 104px; }
+.klok { position: absolute; left: 800px; top: 34px; font-size: 64px; font-weight: 500; line-height: 1; letter-spacing: -1px; }
+.uren { position: absolute; left: 800px; right: 32px; top: 124px; display: flex; flex-direction: column; gap: 10px; font-size: 26px; }
+.uren div { display: grid; grid-template-columns: 70px 50px 1fr; align-items: center; text-align: right; }
+.uren span { font-size: 21px; text-align: left; color: var(--h-muted); }
+.uren svg { width: 46px; height: 46px; display: block; }
+.band { position: absolute; left: 28px; right: 0; bottom: 26px; z-index: 2; display: grid; }
+.band div { display: flex; flex-direction: column; }
+.band b { font-size: 32px; font-weight: 600; line-height: 1.1; letter-spacing: -.5px; white-space: nowrap; }
+.band small { font-size: 18px; font-weight: 500; letter-spacing: 0; margin-left: 3px; }
+.band small:first-child { margin: 0 3px 0 0; }
+.band span { display: flex; align-items: center; font-size: 19px; line-height: 1.3; white-space: nowrap; }
+.band i { width: 11px; height: 11px; border-radius: 6px; margin: 0 7px 0 1px; box-shadow: 0 0 0 1.5px #fff; }
+.band .doet { font-size: 18px; color: var(--h-muted); }
 `;
 
 class SmartDevicesEmsHubEditor extends HTMLElement {
@@ -481,7 +497,7 @@ class SmartDevicesEmsHubEditor extends HTMLElement {
     this._form.hass = this._hass;
     this._form.schema = [
       { name: "weergave", selector: { select: { mode: "dropdown", options: [
-        { value: "ringen", label: "Ringen (zoals HomeWizard)" }, { value: "huis", label: "Huis met zijpaneel" }] } } },
+        { value: "ringen", label: "Ringen (zoals HomeWizard)" }, { value: "huis", label: "Huis met het weer" }] } } },
       { name: "thema", selector: { select: { mode: "dropdown", options: [
         { value: "ha", label: "Zoals Home Assistant" }, { value: "licht", label: "Licht" }, { value: "donker", label: "Donker" }] } } },
       { name: "beweging", selector: { boolean: {} } },

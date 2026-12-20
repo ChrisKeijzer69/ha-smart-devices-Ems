@@ -144,3 +144,26 @@ async def test_huisstijl_en_ruimtetemperatuur_verschijnen_bij_de_eerste_meting(h
     reg = {e.unique_id for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)}
     assert {"Fam_Test_boiler_in_huis", "Fam_Test_boiler_uit_maar_aan"} <= reg
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_weer_met_de_komende_uren(hass, aioclient_mock):
+    # Een portal zonder weer (of een klant zonder locatie) geeft geen sensor.
+    entry = await _start(hass, aioclient_mock, {**copy.deepcopy(STATUS), "weer": None})
+    assert aioclient_mock.mock_calls[0][1].query["weer"] == "1"
+    assert hass.states.get("sensor.fam_test_weather") is None
+
+    uren = [{"om": 1797760800, "soort": "regen", "temp_c": 0, "dag": True}]
+    weer = {"soort": "half", "temp_c": 6, "dag": True, "uren": uren}
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(URL, json={**copy.deepcopy(STATUS), "weer": weer})
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    s = hass.states.get("sensor.fam_test_weather")
+    assert s.state == "half"
+    assert (s.attributes["temp_c"], s.attributes["dag"], s.attributes["uren"]) == (6, True, uren)
+
+    aioclient_mock.clear_requests()
+    aioclient_mock.get(URL, json={**copy.deepcopy(STATUS), "weer": None})
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.fam_test_weather").state == "unknown"

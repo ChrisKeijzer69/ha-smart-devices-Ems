@@ -8,12 +8,12 @@ CONF_SLEUTEL = "sleutel"
 CONF_ADRES = "adres"
 
 STANDAARD_ADRES = "https://portal.ems.smart-devices.online"
-STATUS_PAD = "/api/apparaat/status"
+STATUS_PAD = "/api/apparaat/status?weer=1"
 
 # De portal ververst per halve minuut; vaker vragen heeft geen zin.
 SCAN_INTERVAL = timedelta(seconds=30)
 
-VERSIE = "0.4.0"          # gelijk houden met manifest.json
+VERSIE = "0.5.0"          # gelijk houden met manifest.json
 # De dashboardkaarten in www/: het huis, en het scherm voor een Google Nest Hub
 # (dat de huiskaart gebruikt voor zijn weergave "huis").
 KAART_BESTANDEN = ("smart-devices-ems-huis.js", "smart-devices-ems-hub.js")

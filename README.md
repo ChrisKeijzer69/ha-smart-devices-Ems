@@ -54,7 +54,9 @@ Een volledig scherm van 1024 × 600 voor een Nest Hub, met twee weergaven:
   besparing van vandaag en je auto (of boiler, of de zon vandaag);
   met een HomeWizard gas- of watermeter staan gas en water er apart rechts naast, met een
   ring die vol is bij je gemiddelde dag van de afgelopen vier weken;
-- **huis**: de huistekening met ernaast wat de AI doet, waar de stroom vandaan komt en de prijs.
+- **huis**: het 3D-huis met het weer van nu en de komende vier uur, en onderaan alle vermogens, de
+  stroomprijs en de besparing van vandaag. De lucht kleurt mee met de zonnestand en het weer. Het weer
+  verschijnt alleen als je locatie in de portal bekend is (weergegevens: Open-Meteo.com, CC BY 4.0).
 
 Een gecast dashboard reageert niet op aanraken, dus dit is een kijkscherm zonder knoppen. Op
 een groter scherm (Hub Max, tablet) schaalt het mee.
@@ -82,7 +84,8 @@ views:
 Gebruik altijd `type: panel`: dan vult de kaart het hele scherm. Instellingen van de kaart:
 
 - `weergave`: `ringen` (standaard) of `huis`;
-- `thema`: `donker` (standaard), `licht`, of `ha` voor de kleuren van je Home Assistant-thema;
+- `thema` (alleen bij `ringen`): `donker` (standaard), `licht`, of `ha` voor de kleuren van je
+  Home Assistant-thema;
 - `net_max_w` en `zon_max_w`: bij hoeveel watt de ring van het net en van de zon vol is
   (standaard 6000 en 5000 W; zet de zon op het piekvermogen van je panelen);
 - `beweging: false` om de stroom in het huis stil te zetten (rustiger, en zuiniger
@@ -137,6 +140,7 @@ actions:
 | AI | wat hij nu doet (tekst en actie), wat hij straks doet en vanaf wanneer |
 | Vandaag (kWh) | zon, netafname, teruglevering, accu geladen, accu ontladen, huis, auto, boiler |
 | Gas en water | vandaag (m³ / liter) en gemiddelde dag over vier weken; alleen met een HomeWizard P1- of watermeter |
+| Weer | soort weer bij de installatie, met als attributen de temperatuur en de komende vier uur |
 | Overig | besparing vandaag (€), slimme sturing aan, gekozen huis (modern of traditioneel), gegevens verouderd, leeftijd gegevens |
 
 **Energy-dashboard:** gebruik *Netafname vandaag*, *Teruglevering vandaag*, *Zon vandaag*,

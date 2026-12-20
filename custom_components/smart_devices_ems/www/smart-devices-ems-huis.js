@@ -91,6 +91,8 @@ function leesStand(hass, ent, config) {
     boilerPil: boilerUitMaarAan ? "staat op uit" : boiler > 50 ? "warmt op" : "uit",
     boilerUitMaarAan,
     stil: onbekend || tekst("verouderd") === "on",
+    weer: !["unavailable", "unknown", undefined].includes(tekst("weer")) && st("weer").attributes?.temp_c != null
+      ? { soort: tekst("weer"), temp_c: st("weer").attributes.temp_c, dag: st("weer").attributes.dag } : null,
     lat: hass.config?.latitude || 0,
     lon: hass.config?.longitude || 0,
   };
@@ -125,7 +127,12 @@ class SmartDevicesEmsHuis extends HTMLElement {
       rust: this._config?.beweging === false,
       donker: !!this._m?.isDonker(nu, stand.lat, stand.lon),
       beeld: this._m?.huisBeeld(stand, { uur: this._m.uurNL(nu), stil: stand.stil }),
+      // Donker thema: de hele kaart is een landschap (zoals de portal, 20 dec 2026).
+      landschap: !!hass.themes?.darkMode && !this._config?.hub && !!this._m && !this._mislukt,
+      lucht: this._m?.lucht(this._m.zonHoogte(nu, stand.lat, stand.lon), stand.weer?.soort).join(","),
     };
+    // Ander thema is een andere opbouw (grond tot de rand): huis opnieuw maken.
+    if (this._huis && this._d && d.landschap !== this._d.landschap) this._vrij();
     const sleutel = JSON.stringify(d);
     if (sleutel === this._sleutel) return;          // niets veranderd: niet opnieuw tekenen
     this._sleutel = sleutel;
@@ -169,7 +176,7 @@ class SmartDevicesEmsHuis extends HTMLElement {
       const doek = this._doek = document.createElement("canvas");
       doek.setAttribute("aria-hidden", "true");
       this.shadowRoot.querySelector(".beeld").prepend(doek);
-      this._huis = this._m.maakHuis(doek, this._config?.hub);
+      this._huis = this._m.maakHuis(doek, this._config?.hub ?? (this._d.landschap ? { kaart: this.shadowRoot.querySelector("ha-card") } : undefined));
       // Een telefoon neemt het 3D-beeld soms terug (geheugen, lang op de achtergrond):
       // opnieuw opbouwen; gebeurt het binnen tien minuten weer, dan alleen de regels.
       doek.addEventListener("webglcontextlost", () => {
@@ -206,7 +213,10 @@ class SmartDevicesEmsHuis extends HTMLElement {
       root.innerHTML = `<style>${CSS}${this._config?.hub ? HUB_CSS : ""}</style><ha-card><h1 class="card-header"></h1>
         <div class="huis" role="group"><div class="beeld"><div class="over"></div></div><div class="onder"></div></div></ha-card>`;
     }
-    const titel = root.querySelector("h1"), vak = root.querySelector(".beeld");
+    const titel = root.querySelector("h1"), vak = root.querySelector(".beeld"), kaart = root.querySelector("ha-card");
+    const landschap = d.landschap && !this._mislukt;
+    kaart.classList.toggle("landschap", landschap);
+    if (d.lucht) kaart.style.setProperty("--lucht", d.lucht);
     titel.textContent = this._config?.titel ?? "";
     titel.hidden = !this._config?.titel;
     const huis = root.querySelector(".huis");
@@ -223,7 +233,8 @@ class SmartDevicesEmsHuis extends HTMLElement {
     if (this._huis) this._huis.zet(d);               // eerst: plek() rekent met de ingestelde camera
     const hub = this._config?.hub;
     root.querySelector(".over").innerHTML = !this._huis ? "" : hub
-      ? labelsHtml(s, this._huis.plek()) : hemelHtml(d, this._m) + labelsHtml(s, this._m.PLEK);
+      ? labelsHtml(s, this._huis.plek()) : landschap ? weerHtml(d, this._m) + labelsHtml(s, this._huis.plek())
+        : hemelHtml(d, this._m) + labelsHtml(s, this._m.PLEK);
     root.querySelector(".onder").innerHTML = hub ? "" : onderHtml(d, this._m);
     if (this._huis) return;
     this._start();
@@ -241,6 +252,11 @@ function labelsHtml(s, plekken) {
   if (s.heeftAuto && s.autoSoc != null) labels.push(["auto", pct(s.autoSoc), "Auto"]);
   if (s.heeftBoiler && s.temp != null) labels.push(["boiler", Math.round(s.temp) + "\u00b0", "Boiler"]);
   return labels.map(([plek, tekst, naam]) => `<span class="label cijfer" title="${naam}" style="left:${plekken[plek].x}%;top:${plekken[plek].y}%">${tekst}</span>`).join("");
+}
+
+// Het weer van nu; zonder weer alleen zon of maan.
+function weerHtml({ stand: { weer }, donker }, { weerIcoon }) {
+  return `<div class="weer">${weerIcoon(weer?.soort, weer ? weer.dag : !donker)}${weer ? `${weer.temp_c}\u00b0` : ""}</div>`;
 }
 
 // Zon of maan, op de zonnestand.
@@ -279,7 +295,7 @@ function onderHtml(d, m) {
     <p>${zin(d)}</p>` : "")
     + `<dl>${rijen.map((r) => `<div class="${r.bron ? "bron" : ""}">
       <dt>${r.bron ? `<span class="stip" style="background:${kl[r.bron] ?? "transparent"}"></span>` : ""}${r.naam}</dt>
-      <dd class="status"${r.waarschuwing ? ` style="color:${WAARSCHUW};font-weight:600"` : ""}>${esc(r.status)}</dd>
+      <dd class="status"${r.waarschuwing ? ` style="color:${d.landschap ? "#FFB27A" : WAARSCHUW};font-weight:600"` : ""}>${esc(r.status)}</dd>
       <dd class="cijfer ${Math.abs(r.w) > 50 ? "veel" : ""}">${r.geschat ? "\u2248 " : ""}${r.tekst ?? fmtW(r.w)}</dd></div>`).join("")}</dl>`;
 }
 
@@ -326,6 +342,28 @@ dd.veel { font-weight: 600; color: inherit; }
 .breed dl > div { order: 0; padding: 11px 0; }
 .breed dl > div:nth-child(-n+2) { border-top: 0; }
 .huis-stil { filter: grayscale(1); opacity: .6; }
+/* Donker thema: de kaart is een landschap. Het doek steekt uit tot de rand (opKaart in huis3d.js,
+   die zet ook --horizon); dieper in de grond donkerder, want daar staan de getallen. */
+.landschap {
+  --ha-card-header-color: #fff; --secondary-text-color: #D3DEE4; --divider-color: rgba(255,255,255,.16);
+  --secondary-background-color: rgba(255,255,255,.18);
+  position: relative; border: 0; color: #fff;
+  background: linear-gradient(var(--lucht)) 0 0 / 100% var(--horizon, 50%) no-repeat #4A3424;
+}
+.landschap .beeld { overflow: visible; background: none; }
+.landschap canvas { pointer-events: none; }
+.landschap .beeld::after {
+  content: ""; position: absolute; left: 0; right: 0; top: 91%; height: 1200px; z-index: 1; pointer-events: none;
+  background: linear-gradient(rgba(38,24,14,0), rgba(38,24,14,.66) 50px);
+}
+.landschap .onder { position: relative; z-index: 2; }
+.landschap .balk { margin: -6px 16px 0; border-radius: 3px; overflow: hidden; }
+.landschap .stip { box-shadow: 0 0 0 1.5px #fff; }
+.landschap .huis-stil { opacity: 1; }
+.weer { position: absolute; left: 4%; top: 4%; display: flex; align-items: center; gap: 8px; font-size: 24px; font-weight: 600; line-height: 1; }
+.weer svg { width: 56px; display: block; }
+.breed .weer { font-size: 34px; }
+.breed .weer svg { width: 84px; }
 `;
 // Op het Nest Hub-scherm (hub: {x, y, b, h}, zie smart-devices-ems-hub.js) steekt het doek buiten
 // zijn vak uit tot de rand van het scherm, en tekent dat scherm de lucht en de getallen.

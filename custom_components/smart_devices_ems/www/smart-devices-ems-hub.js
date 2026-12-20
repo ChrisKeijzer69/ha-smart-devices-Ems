@@ -256,26 +256,10 @@ function ringenGasWaterHtml(s, cfg) {
 // het hele scherm; HUIS zegt waar het huis zelf daarin staat.
 const HUIS = { x: 104, y: 108, b: B, h: H };
 const ZACHT = "#D3DEE4";                          // = TEKST_ZACHT in utils/lucht.js (contrast getest)
-const WOLK = `<path d="M12 31a7 7 0 0 1 .6-14A10 10 0 0 1 32 15.5a8 8 0 0 1 0 15.5Z" fill="#DCE5EA" />`;
-const ZON = `<circle cx="22" cy="22" r="8" fill="#F9B233" /><g stroke="#F9B233" stroke-width="2.6" stroke-linecap="round">${
-  [0, 1, 2, 3, 4, 5, 6, 7].map((a) => `<path d="M22 6V10" transform="rotate(${a * 45} 22 22)" />`).join("")}</g>`;
-const MAAN = `<path transform="translate(22 22) scale(1.1)" d="M4 -11A11 11 0 1 0 11 4 9 9 0 0 1 4 -11Z" fill="#E9E4C9" />`;
-const hoog = (g) => `<g transform="translate(0 -5)">${g}</g>`;
-function weerIcoon(soort, dag) {
-  const bol = dag ? ZON : MAAN;
-  const binnen = {
-    half: `<g transform="translate(8 -5) scale(.85)">${bol}</g><g transform="translate(-1 6) scale(.95)">${WOLK}</g>`,
-    wolk: WOLK,
-    mist: hoog(WOLK) + `<path d="M10 32H34M14 38H30" stroke="#DCE5EA" stroke-width="2.6" stroke-linecap="round" />`,
-    regen: hoog(WOLK) + `<path d="M15 31l-2 6M23 31l-2 6M31 31l-2 6" stroke="#7FB4FF" stroke-width="2.6" stroke-linecap="round" />`,
-    sneeuw: hoog(WOLK) + `<g fill="#fff"><circle cx="14" cy="33" r="2" /><circle cx="22" cy="37" r="2" /><circle cx="30" cy="33" r="2" /></g>`,
-    onweer: hoog(WOLK) + `<path d="M24 27l-6 8h5l-2 7 8-10h-5l3-5Z" fill="#F9B233" />`,
-  }[soort] ?? bol;                                // zon, of geen weer bekend: alleen zon of maan
-  return `<svg viewBox="0 0 44 44" aria-hidden="true">${binnen}</svg>`;
-}
 const graden = (v) => `${v}\u00b0`;
 
-function huisHtml(s, donker) {
+// icoon = weerIcoon uit de bundel (utils/weerIcoon.js in de portal); tot die er is even geen plaatjes.
+function huisHtml(s, donker, icoon = () => "") {
   const watt = (v) => { const f = fmtW(v); return `${f.getal}<small>${f.eenheid}</small>`; };
   const doet = (v, plus, min, nul) => (v > 50 ? plus : v < -50 ? min : nul);
   const boilerAan = (s.boiler ?? 0) > 50;
@@ -293,9 +277,9 @@ function huisHtml(s, donker) {
   const w = s.weer;
   return `<div class="nu-scherm">
     <div class="huis-plek"></div>
-    <div class="nu-weer">${weerIcoon(w?.soort, w ? w.dag : !donker)}${w ? graden(w.temp_c) : ""}</div>
+    <div class="nu-weer">${icoon(w?.soort, w ? w.dag : !donker)}${w ? graden(w.temp_c) : ""}</div>
     <div class="klok cijfer" data-klok></div>
-    <div class="uren cijfer">${(w?.uren ?? []).filter((u) => u.om * 1000 > Date.now()).map((u) => `<div><span>${fmtTijd(u.om * 1000)}</span>${weerIcoon(u.soort, u.dag)}${graden(u.temp_c)}</div>`).join("")}</div>
+    <div class="uren cijfer">${(w?.uren ?? []).filter((u) => u.om * 1000 > Date.now()).map((u) => `<div><span>${fmtTijd(u.om * 1000)}</span>${icoon(u.soort, u.dag)}${graden(u.temp_c)}</div>`).join("")}</div>
     <section class="band" style="grid-template-columns:repeat(${getallen.length},minmax(0,1fr))">${getallen.map(([naam, status, v, kleur]) =>
       `<div><b class="cijfer">${v}</b><span>${kleur ? `<i style="background:${kleur}"></i>` : ""}${naam}</span><span class="doet">${status}</span></div>`).join("")}</section>
   </div>`;
@@ -330,7 +314,7 @@ class SmartDevicesEmsHub extends HTMLElement {
     const hoogte = this._m?.zonHoogte(Date.now(), hass.config?.latitude || 0, hass.config?.longitude || 0) ?? 90;
     this._lucht = this._m?.lucht(hoogte, s.weer?.soort) ?? ["#37587A", "#476273"];
     this._donker = hoogte < -0.833;
-    const sleutel = JSON.stringify([s, this._lucht, this._donker]);
+    const sleutel = JSON.stringify([s, this._lucht, this._donker, !!this._m]);
     if (this._huis) this._huis.hass = hass;
     if (sleutel === this._sleutel) return;
     this._sleutel = sleutel;
@@ -368,7 +352,7 @@ class SmartDevicesEmsHub extends HTMLElement {
     const lucht = huis && !s.leeg ? `--h-ink:#fff;--h-muted:${ZACHT};background:linear-gradient(${this._lucht.join(",")});` : "";
     let inhoud;
     if (s.leeg) inhoud = `<div class="leeg">Geen Smart Devices EMS gevonden. Voeg eerst de integratie toe.</div>`;
-    else inhoud = huis ? huisHtml(s, this._donker) : ringenHtml(s, this._config);
+    else inhoud = huis ? huisHtml(s, this._donker, this._m?.weerIcoon) : ringenHtml(s, this._config);
     this.shadowRoot.innerHTML = `<style>${CSS}</style>
       <div class="buiten" style="${vars}${lucht}"><div class="canvas">
         ${s.verouderd ? `<div class="oud">Geen verse gegevens van de installatie</div>` : ""}
